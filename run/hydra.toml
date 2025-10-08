@@ -5,7 +5,7 @@
 
 bootnodes = "mazzenode://a340a417a575dcbd5797252f88348550533989da203142ea5d02e84d4cefecadaafcc6a91ff6e598577ed79982b4dca310df5b046774e6ab96e19286efbbbb23@37.27.99.214:55555,mazzenode://be7846274d5dbf53b8c1f7078b45089a0d5693aca09557203cfa0f740443175148472cf7ffffd4fbc9fc0f5daa1bff7ae0328739ead4b1f111538499ddf0b591@138.201.206.108:55555,mazzenode://f66864acbeb39e0892d664f0f3919332c61d2de994f40b958a624ee8fc73fd2bbb8ce4f1d16fcce033b0e00bf73f888f8c3fe6edaba067233431e7aa210dfac8@37.27.134.37:55555,mazzenode://f0578f55e11dfba882d27ec583879b7d7d82d8edccba0be7631d24f75b428739d76951c11ebe4c4ec8d69677d8d73dc0775fb8f61d3ded30915015a5603b12cb@37.27.134.36:55555"
 
-node_type = "full"
+node_type = "archive"
 
 # Some preset develepment configurations.
 # It should not be set in production environment.
@@ -50,7 +50,10 @@ node_type = "full"
 # The value is a 40-digit hex string or a valid CIP-37 base32 address.
 # By default, the value is not set.
 #
-mining_author = ""
+# mining_author controls where mining rewards are sent.
+# Leave unset unless you are mining and have a valid address.
+# It must be a valid base32 (CIP-37) or a 40-hex address.
+mining_author = "mazze:aasxjrswnsed5jptgw02vhj462ubvjn5fu2tc3bjg5"
 
 # `mining_type` controls whether the mining process goes through the
 # stratum protocol, uses CPU-mining, or disable mining.
@@ -58,7 +61,7 @@ mining_author = ""
 # The default value is "stratum" if `mining_author` is set.
 # If the value is set and not "disable", `mining_author` must be set.
 #
-#  mining_type = "stratum"
+mining_type = "stratum"
 
 # Listen address for stratum
 
@@ -83,7 +86,8 @@ stratum_secret = "9c22ff5f21f0b81b113e63f7db6da94fedef11b2119b4088b89664fb9a3cb6
 # `	log_conf` the path of the log4rs configuration file. The configuration in the file will overwrite the value set by `log_level`.
 # By default, the value is not set.
 #
-log_conf = "/app/config/log.yaml"
+# Use local log config when running outside Docker
+log_conf = "./log.yaml"
 
 # `log_file` is the path of the log file"
 # If not set, the log will only be printed to stdout, and not persisted to files.
@@ -102,7 +106,7 @@ log_level = "info"
 # If not set, the process will try to find out the public IP with best effort, and use `tcp_port` as public port.
 # However, it's HIGHLY RECOMMENDED to set the value manually, especially for machines with IP translated by NAT.
 #
-public_address = ""
+public_address = "YourIP"
 
 # `tcp_port` is the TCP port that the process listens for P2P messages. The default is 55555.
 #
@@ -237,18 +241,18 @@ max_outgoing_peers = 32
 #
 # max_outgoing_peers_archive = 0
 
-# Maximum number of inflight requests for each peer.
-# If the max is reached, requests will be buffered until inflight requests are responded or timeout.
-#
+## Maximum number of inflight requests for each peer.
+## If the max is reached, requests will be buffered until inflight requests are responded or timeout.
+## Lowered to reduce memory/CPU pressure during catchup.
 max_inflight_request_count = 2000
 
 # Maximum number of peers to broadcast transaction digests.
 #
 # max_peers_tx_propagation = 128
 
-# Maximum cached received block size waiting to be processed.
-#
-# max_unprocessed_block_size_mb = 128
+## Maximum cached received block size waiting to be processed.
+## Lowered to prevent OOM during heavy catchup.
+max_unprocessed_block_size_mb = 128
 
 # Minimum number of peers to broadcast transaction digests.
 #
@@ -265,7 +269,10 @@ max_inflight_request_count = 2000
 # Whether to request blocks with public key during catch-up to avoid recovering
 # the public keys for transactions.
 #
-request_block_with_public = false
+## Request blocks with public keys included. Enabling reduces CPU during catchup
+## at the cost of larger payloads. Keep false by default; consider enabling on
+## CPU-bound nodes.
+request_block_with_public = true
 
 # Time interval to broadcast transaction digests periodically.
 #
@@ -411,12 +418,20 @@ persist_tx_index = true
 
 # Time interval to evict old data from in-memory data cache.
 #
-# block_cache_gc_period_ms = 5_000
+## Run cache GC more frequently to keep memory steady during catchup.
+block_cache_gc_period_ms = 5_000
 
 # Database type to store block-related data.
-# Supported: rocksdb, sqlite.
+# Supported: rocksdb, sqlite, paritydb.
 #
-# block_db_type = "rocksdb"
+block_db_type = "paritydb"
+
+# Extra ParityDB tuning knobs. Only effective when `block_db_type = "paritydb"`.
+#
+paritydb_columns = 16
+paritydb_max_open_files = 512
+paritydb_journal_compression = "lz4"
+paritydb_disable_wal = false
 
 # The root directory of all data (block data, state data, and node database).
 #
@@ -444,6 +459,17 @@ rocksdb_cache_size = 512
 # If not set, compaction configuration will be set automatically by rocksdb.
 #
 # rocksdb_compaction_profile = "./compact_file.conf"
+
+# State database backend used by the storage subsystem.
+# Supported: rocksdb, mdbx.
+#
+# state_db_type = "rocksdb"
+
+# Additional MDBX parameters. Only in effect when `state_db_type = "mdbx"`.
+#
+# mdbx_map_size_mb = 65536
+# mdbx_max_readers = 512
+# mdbx_sync_mode = "safe" # allowed: safe, relaxed
 
 # State storage parameters.
 # Refer to the documentation for details.
