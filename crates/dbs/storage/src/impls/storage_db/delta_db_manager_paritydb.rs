@@ -2,26 +2,16 @@
 // Mazze is free software and distributed under GNU General Public License.
 // See http://www.gnu.org/licenses/
 
-pub struct DeltaDbManagerRocksdb {
+pub struct DeltaDbManagerParitydb {
     delta_db_path: PathBuf,
     creation_mutex: Mutex<()>,
 }
 
-impl DeltaDbManagerRocksdb {
-    const DELTA_DB_ROCKSDB_DIR_PREFIX: &'static str = "rocksdb_";
-    const ROCKSDB_CONFIG: DatabaseConfig = DatabaseConfig {
-        max_open_files: 512,
-        memory_budget: None,
-        compaction: CompactionProfile {
-            initial_file_size: 512 * 1048576 as u64,
-            block_size: 16 * 1024,
-            write_rate_limit: Some(64 * 1048576 as u64),
-        },
-        columns: 1,
-        disable_wal: false,
-    };
+impl DeltaDbManagerParitydb {
+    const DELTA_DB_PARITYDB_DIR_PREFIX: &'static str = "paritydb_";
+    const DELTA_DB_COLUMNS: u32 = 1;
 
-    pub fn new(delta_db_path: PathBuf) -> Result<DeltaDbManagerRocksdb> {
+    pub fn new(delta_db_path: PathBuf) -> Result<DeltaDbManagerParitydb> {
         if !delta_db_path.exists() {
             fs::create_dir_all(delta_db_path.clone())?;
         }
@@ -31,17 +21,29 @@ impl DeltaDbManagerRocksdb {
             creation_mutex: Default::default(),
         })
     }
+    fn open_or_create_db(&self, delta_db_name: &str) -> Result<KvdbParitydb> {
+        let path = self.get_delta_db_path(delta_db_name);
+        let parity_config = db::ParityDbOpenConfig {
+            columns: Self::DELTA_DB_COLUMNS,
+            compression: None,
+            disable_wal: false,
+            stats: false,
+        };
+        let settings = db::paritydb_settings(path.clone(), &parity_config)?;
+        let db = db::open_database(&settings)?;
+        Ok(KvdbParitydb { kvdb: db.key_value(), col: 0 })
+    }
 }
 
-impl DeltaDbManagerTrait for DeltaDbManagerRocksdb {
-    type DeltaDb = KvdbRocksdb;
+impl DeltaDbManagerTrait for DeltaDbManagerParitydb {
+    type DeltaDb = KvdbParitydb;
 
     fn get_delta_db_dir(&self) -> &Path {
         self.delta_db_path.as_path()
     }
 
     fn get_delta_db_name(&self, snapshot_epoch_id: &EpochId) -> String {
-        Self::DELTA_DB_ROCKSDB_DIR_PREFIX.to_string()
+        Self::DELTA_DB_PARITYDB_DIR_PREFIX.to_string()
             + &snapshot_epoch_id.as_ref().to_hex::<String>()
     }
 
@@ -56,11 +58,7 @@ impl DeltaDbManagerTrait for DeltaDbManagerRocksdb {
         if path.exists() {
             Err(ErrorKind::DeltaMPTAlreadyExists.into())
         } else {
-            let kvdb: Arc<dyn KeyValueStore> = Arc::new(Database::open(
-                &Self::ROCKSDB_CONFIG,
-                path.to_str().unwrap(),
-            )?);
-            Ok(KvdbRocksdb { kvdb, col: 0 })
+            Ok(self.open_or_create_db(delta_db_name)?)
         }
     }
 
@@ -68,15 +66,10 @@ impl DeltaDbManagerTrait for DeltaDbManagerRocksdb {
         &self, delta_db_name: &str,
     ) -> Result<Option<Self::DeltaDb>> {
         let path = self.get_delta_db_path(delta_db_name);
-        if path.exists() {
-            let kvdb: Arc<dyn KeyValueStore> = Arc::new(Database::open(
-                &Self::ROCKSDB_CONFIG,
-                path.to_str().unwrap(),
-            )?);
-            Ok(Some(KvdbRocksdb { kvdb, col: 0 }))
-        } else {
-            Ok(None)
+        if !path.exists() {
+            return Ok(None);
         }
+        Ok(Some(self.open_or_create_db(delta_db_name)?))
     }
 
     fn destroy_delta_db(&self, delta_db_name: &str) -> Result<()> {
@@ -88,15 +81,12 @@ use super::{
     super::{
         super::storage_db::delta_db_manager::DeltaDbManagerTrait, errors::*,
     },
-    kvdb_rocksdb::KvdbRocksdb,
+    kvdb_paritydb::KvdbParitydb,
 };
-use db::KeyValueStore;
-use kvdb_rocksdb::{CompactionProfile, Database, DatabaseConfig};
 use parking_lot::Mutex;
 use primitives::EpochId;
 use rustc_hex::ToHex;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
 };
